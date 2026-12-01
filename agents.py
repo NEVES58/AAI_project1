@@ -65,8 +65,42 @@ def right(game_state):
     
 ##---TP1---    
 def pacman_reactive_agent(game_state):
-    ##TODO: Implement the reactive agent
-    random.choice([up, down, left, right])(game_state)
+    """Model 0: go forward; if blocked, prefer right, then left, then back."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    heading = pacman['direction']
+
+    # Perceptions and actions are relative to Pac-Man's current heading, while
+    # the game engine represents directions as absolute grid directions.
+    right_turn = {
+        'up': 'right',
+        'right': 'down',
+        'down': 'left',
+        'left': 'up',
+    }
+    left_turn = {
+        'up': 'left',
+        'left': 'down',
+        'down': 'right',
+        'right': 'up',
+    }
+    relative_directions = {
+        'front': heading,
+        'right': right_turn[heading],
+        'left': left_turn[heading],
+        'back': game_engine.opposite_direction(heading),
+    }
+
+    valid_directions = game_engine.get_valid_directions(
+        position, game_state['grid'], game_state['grid_size']
+    )
+
+    # Production rules, in priority order: front, right, left, back.
+    for relative_direction in ('front', 'right', 'left', 'back'):
+        direction = relative_directions[relative_direction]
+        if direction in valid_directions:
+            game_engine.set_pacman_direction(game_state, direction)
+            return
 
     
 def blinky_agent(ghost, game_state):
