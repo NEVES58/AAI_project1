@@ -65,6 +65,7 @@ def right(game_state):
     
 ##---TP1---    
 def pacman_reactive_agent(game_state):
+    '''
     """Model 0: go forward; if blocked, prefer right, then left, then back."""
     pacman = game_state['pacman']
     position = (pacman['x'], pacman['y'])
@@ -101,6 +102,43 @@ def pacman_reactive_agent(game_state):
         if direction in valid_directions:
             game_engine.set_pacman_direction(game_state, direction)
             return
+    '''
+    """Modelo 1: fugir do fantasma se estiver perto; senão, seguir em frente e virar nas paredes."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    valid = game_engine.get_valid_directions(position, game_state['grid'], game_state['grid_size'])
+    atual = pacman['direction']
+    atras = game_engine.opposite_direction(atual)
+
+    # Fantasma perigoso mais próximo
+    ghost_pos = None
+    menor = 99
+    for g in game_state['ghosts']:
+        if g['alive'] and not g['scared']:
+            d = game_engine.manhattan_distance(position, (g['x'], g['y']))
+            if d < menor:
+                menor = d
+                ghost_pos = (g['x'], g['y'])
+
+    # Regra 1: fantasma perto -> direção + afasta
+    if menor <= 4:
+        best = valid[0]
+        for d in valid:
+            if game_engine.manhattan_distance(game_engine.compute_new_pos(position, d), ghost_pos) > \
+               game_engine.manhattan_distance(game_engine.compute_new_pos(position, best), ghost_pos):
+                best = d
+        game_engine.set_pacman_direction(game_state, best)
+    # Regra 2: seguir em frente
+    elif atual in valid:
+        game_engine.set_pacman_direction(game_state, atual)
+    # Regra 3: virar para o lado - caso de parede 
+    else:
+        escolha = valid[0]
+        for d in valid:
+            if d != atras:
+                escolha = d
+                break
+        game_engine.set_pacman_direction(game_state, escolha)
 
     
 def blinky_agent(ghost, game_state):
