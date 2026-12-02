@@ -64,7 +64,7 @@ def right(game_state):
     game_engine.set_pacman_direction(game_state,'right')
     
 ##---TP1---    
-Modelo = 4
+Modelo = 5
 def pacman_reactive_agent(game_state):
     if Modelo == 0:
         PacMan_modelo_0(game_state)
@@ -76,6 +76,8 @@ def pacman_reactive_agent(game_state):
         PacMan_modelo_3(game_state)
     elif Modelo == 4:
         PacMan_modelo_4(game_state)
+    elif Modelo == 5:
+        PacMan_modelo_5(game_state)
 
    
     
@@ -298,7 +300,16 @@ def PacMan_modelo_3(game_state):
 
 
 def PacMan_modelo_4(game_state):
-    """Use Model 3's food ratios while avoiding only dangerous ghosts."""
+    """Use Model 3's ratios and Model 4's right-first ghost avoidance."""
+    _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing=False)
+
+
+def PacMan_modelo_5(game_state):
+    """Copy Model 4, preferring left over right while fleeing ghosts."""
+    _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing=True)
+
+
+def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
     pacman = game_state['pacman']
     position = (pacman['x'], pacman['y'])
     valid = game_engine.get_valid_directions(
@@ -310,7 +321,7 @@ def PacMan_modelo_4(game_state):
     visto = None
     for direction in ('up', 'down', 'left', 'right'):
         if pacman_perceptions.dangerous_ghost_in_direction(
-            game_state, direction, 100
+            game_state, direction, 3
         ):
             visto = direction
             break
@@ -341,15 +352,18 @@ def PacMan_modelo_4(game_state):
             game_engine.set_pacman_direction(game_state, escape)
             return
 
-        # At a wall, turn right or left relative to the intended escape route.
+        # At a wall, try the configured side relative to the escape route first.
         right_of_escape = right_turn[escape]
         left_of_escape = left_turn[escape]
-        if right_of_escape in valid:
-            game_engine.set_pacman_direction(game_state, right_of_escape)
-            return
-        if left_of_escape in valid:
-            game_engine.set_pacman_direction(game_state, left_of_escape)
-            return
+        side_order = (
+            (left_of_escape, right_of_escape)
+            if prefer_left_when_fleeing
+            else (right_of_escape, left_of_escape)
+        )
+        for direction in side_order:
+            if direction in valid:
+                game_engine.set_pacman_direction(game_state, direction)
+                return
 
         # Reverse toward the ghost only when it is the sole available exit.
         if visto in valid:
