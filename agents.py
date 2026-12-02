@@ -64,7 +64,18 @@ def right(game_state):
     game_engine.set_pacman_direction(game_state,'right')
     
 ##---TP1---    
+Modelo = 2
 def pacman_reactive_agent(game_state):
+    if Modelo == 0:
+        PacMan_modelo_0(game_state)
+    elif Modelo == 1:
+        PacMan_modelo_1(game_state)
+    elif Modelo == 2:
+        PacMan_modelo_2(game_state)
+
+   
+    
+def PacMan_modelo_0(game_state):
     """Model 0: go forward; if blocked, prefer right, then left, then back."""
     pacman = game_state['pacman']
     position = (pacman['x'], pacman['y'])
@@ -100,9 +111,93 @@ def pacman_reactive_agent(game_state):
         direction = relative_directions[relative_direction]
         if direction in valid_directions:
             game_engine.set_pacman_direction(game_state, direction)
+            return    
+
+def PacMan_modelo_1(game_state):
+    """Modelo 1: fugir do fantasma se estiver perto; senão, seguir em frente e virar nas paredes."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    valid = game_engine.get_valid_directions(position, game_state['grid'], game_state['grid_size'])
+    atual = pacman['direction']
+    atras = game_engine.opposite_direction(atual)
+
+    # Fantasma perigoso visto
+    visto = None
+    if pacman_perceptions.ghost_up(game_state, 4):
+        visto = 'up'
+    elif pacman_perceptions.ghost_down(game_state, 4):
+        visto = 'down'
+    elif pacman_perceptions.ghost_left(game_state, 4):
+        visto = 'left'
+    elif pacman_perceptions.ghost_right(game_state, 4):
+        visto = 'right'
+
+    # Regra 1: fantasma a menos de 4 celulas  ir para a direção oposta
+    if visto is not None and game_engine.opposite_direction(visto) in valid:
+        game_engine.set_pacman_direction(game_state, game_engine.opposite_direction(visto))
+    # Regra 2: seguir em frente
+    elif atual in valid and atual != visto:
+        game_engine.set_pacman_direction(game_state, atual)
+    # Regra 3: virar para o lado se encontrar parede
+    else:
+        escolha = valid[0]
+        for d in valid:
+            if d != atras:
+                escolha = d
+                break
+        game_engine.set_pacman_direction(game_state, escolha)
+
+def PacMan_modelo_2(game_state):
+    """Modelo 2: fugir de um fantasma que esteja perto; ir para bolinhas que estejam perto; 
+    senão, seguir em frente e virar nas paredes."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    valid = game_engine.get_valid_directions(position, game_state['grid'], game_state['grid_size'])
+    atual = pacman['direction']
+    atras = game_engine.opposite_direction(atual)
+
+    # Fantasma perto
+    visto = None
+    if pacman_perceptions.ghost_up(game_state, 2):
+        visto = 'up'
+    elif pacman_perceptions.ghost_down(game_state, 2):
+        visto = 'down'
+    elif pacman_perceptions.ghost_left(game_state, 2):
+        visto = 'left'
+    elif pacman_perceptions.ghost_right(game_state, 2):
+        visto = 'right'
+
+    # Bolinha à vista em cada direção
+    bolinha = {'up': pacman_perceptions.dot_up(game_state, 2),
+               'down': pacman_perceptions.dot_down(game_state, 2),
+               'left': pacman_perceptions.dot_left(game_state, 2),
+               'right': pacman_perceptions.dot_right(game_state, 2)}
+
+    # Regra 1: fantasma à vista -> ir para a direção oposta
+    if visto is not None and game_engine.opposite_direction(visto) in valid:
+        game_engine.set_pacman_direction(game_state, game_engine.opposite_direction(visto))
+        return
+
+    # Regra 2: bolinha adjacente -> ir lá 
+    for d in [atual, 'up', 'down', 'left', 'right']:
+        if d in valid and d != visto and bolinha[d]:
+            game_engine.set_pacman_direction(game_state, d)
             return
 
-    
+    # Regra 3: seguir em frente
+    if atual in valid and atual != visto:
+        game_engine.set_pacman_direction(game_state, atual)
+        return
+
+    # Regra 4: virar para o lado 
+    escolha = valid[0]
+    for d in valid:
+        if d != atras:
+            escolha = d
+            break
+    game_engine.set_pacman_direction(game_state, escolha)
+
+
 def blinky_agent(ghost, game_state):
     #moves towards pacman
     pacman = game_state['pacman']
