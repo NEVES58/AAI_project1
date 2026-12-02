@@ -110,28 +110,24 @@ def pacman_reactive_agent(game_state):
     atual = pacman['direction']
     atras = game_engine.opposite_direction(atual)
 
-    # Fantasma perigoso mais próximo
-    ghost_pos = None
-    menor = 99
-    for g in game_state['ghosts']:
-        if g['alive'] and not g['scared']:
-            d = game_engine.manhattan_distance(position, (g['x'], g['y']))
-            if d < menor:
-                menor = d
-                ghost_pos = (g['x'], g['y'])
+    # Fantasma perigoso visto
+    visto = None
+    if pacman_perceptions.ghost_up(game_state, 4):
+        visto = 'up'
+    elif pacman_perceptions.ghost_down(game_state, 4):
+        visto = 'down'
+    elif pacman_perceptions.ghost_left(game_state, 4):
+        visto = 'left'
+    elif pacman_perceptions.ghost_right(game_state, 4):
+        visto = 'right'
 
-    # Regra 1: fantasma perto -> direção + afasta
-    if menor <= 4:
-        best = valid[0]
-        for d in valid:
-            if game_engine.manhattan_distance(game_engine.compute_new_pos(position, d), ghost_pos) > \
-               game_engine.manhattan_distance(game_engine.compute_new_pos(position, best), ghost_pos):
-                best = d
-        game_engine.set_pacman_direction(game_state, best)
+    # Regra 1: fantasma a menos de 4 celulas  ir para a direção oposta
+    if visto is not None and game_engine.opposite_direction(visto) in valid:
+        game_engine.set_pacman_direction(game_state, game_engine.opposite_direction(visto))
     # Regra 2: seguir em frente
-    elif atual in valid:
+    elif atual in valid and atual != visto:
         game_engine.set_pacman_direction(game_state, atual)
-    # Regra 3: virar para o lado - caso de parede 
+    # Regra 3: virar para o lado se encontrar parede
     else:
         escolha = valid[0]
         for d in valid:

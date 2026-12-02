@@ -36,3 +36,42 @@
 - **Resultados:** pontuação média de 74,37; desvio padrão de 16,895; 0/100 vitórias; win rate de 0,0%.
 
 
+# Modelo 1 — Sistema de produção
+
+## 1. Perceções
+
+- `fantastama_cima`, `fantastama_baixo`, `fantastama_esquerda`, `fantastama_direita`: há um fantasma a menos de 4 casas  em linha reta e sem paredes pelo meio
+- `visto`: direção em que observa um fantasma, se houverem vários usa o primeiro pela ordem defenida (cima, baixo, esquerda, direita), caso não exista nenhum fica com o valor de 'Nenhum'
+- `livre (d)`: a casa seguinte na direção 'd' é transitável.
+- `atual`: a direção em que o Pac-Man se está a mover.
+- `atras`: direção oposta à direção atual.
+
+
+## 2. Ações
+
+- `mover(d)`: avançar na direção d e continuar nessa direção.
+- `fugir`: avançar na diração oposta à direção do fantasma observado.
+- `seguir_em_frente`: 'mover(atual)'
+- `virar`: mover(d) com a primeira direção 'd' livre diferente de atrás. So quando entra num beco sem saida é que opta por mover na direção para trás.
+
+
+## 3. Sistema de produção
+
+
+| Ordem | Condições | Ação |
+|---:|---|---|
+| 1 | `visto ≠ nenhum ∧ livre(oposta(visto))`| `fugir` |
+| 2 | `¬R1 ∧ livre(atual) ∧ atual ≠ visto` | `seguir_em_frente` |
+| 3 | `¬R1 ∧ ¬R2` | `virar` |
+
+
+## Registo do Modelo 1
+
+- **Limitações observadas:**
+  - Só observa o fantasma em linha reta a menos de 4 casas sem paredes, se ele aparecer numa interseção de caminhos a menos de 4 casas não o deteta com a devida distancia pretendida.
+  - Não tem como ação procurar bolinhas, uma vez que não há memoria pode andar em circulos em zonas que já não há bolinhas.
+- **Propriedade:** a ação do Pac-Man é determinística para o mesmo estado; a aleatoriedade dos fantasmas é controlada pelas seeds da avaliação, para esta experiencia com range=4 o pacman apenas têm observabilidade das casas à sua volta.
+- **Condições da avaliação:** 100 partidas, mapa `originalClassic.txt`, seeds 1–100, políticas de fantasmas do TP1.
+- **Resultados:** pontuação média de 89.08; desvio padrão de 27.211; 0/100 vitórias; win rate de 0,0%.
+
+
