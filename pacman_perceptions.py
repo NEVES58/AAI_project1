@@ -122,6 +122,68 @@ def dot_right(game_state, range=1):
             visibility += 1
     return False
 
+
+def visible_cells_and_food(game_state, direction, range=100):
+    """Count traversable cells and food along a straight, unobstructed ray."""
+    pacman = game_state['pacman']
+    x, y = pacman['x'], pacman['y']
+    dx, dy = {
+        'up': (0, -1),
+        'down': (0, 1),
+        'left': (-1, 0),
+        'right': (1, 0),
+    }[direction]
+    width, height = game_state['grid_size']
+    cells = 0
+    food = 0
+
+    # Start one square ahead: only squares Pac-Man could move into count.
+    distance = 1
+    while distance < range:
+        next_x, next_y = x + dx * distance, y + dy * distance
+        if not (0 <= next_x < width and 0 <= next_y < height):
+            break
+
+        square = game_state['grid'][next_y][next_x]
+        if square == game_engine.WALL:
+            break
+
+        cells += 1
+        if square in (game_engine.DOT, game_engine.POWER_PELLET):
+            food += 1
+        distance += 1
+
+    return cells, food
+
+
+def dangerous_ghost_in_direction(game_state, direction, range=100):
+    """Return whether a living, non-frightened ghost is visible in a direction."""
+    pacman = game_state['pacman']
+    dx, dy = {
+        'up': (0, -1),
+        'down': (0, 1),
+        'left': (-1, 0),
+        'right': (1, 0),
+    }[direction]
+    width, height = game_state['grid_size']
+    distance = 0
+
+    while distance < range:
+        x = pacman['x'] + dx * distance
+        y = pacman['y'] + dy * distance
+        if not (0 <= x < width and 0 <= y < height):
+            break
+        if game_state['grid'][y][x] == game_engine.WALL:
+            break
+
+        for ghost in game_state['ghosts']:
+            if (ghost['alive'] and not ghost['scared']
+                    and ghost['x'] == x and ghost['y'] == y):
+                return True
+        distance += 1
+
+    return False
+
 def ghost_frightened_up(game_state, range=1):
     pacman = game_state['pacman']
     
