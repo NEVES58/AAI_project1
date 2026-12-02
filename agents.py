@@ -64,7 +64,7 @@ def right(game_state):
     game_engine.set_pacman_direction(game_state,'right')
     
 ##---TP1---    
-Modelo = 2
+Modelo = 4
 def pacman_reactive_agent(game_state):
     if Modelo == 0:
         PacMan_modelo_0(game_state)
@@ -72,6 +72,10 @@ def pacman_reactive_agent(game_state):
         PacMan_modelo_1(game_state)
     elif Modelo == 2:
         PacMan_modelo_2(game_state)
+    elif Modelo == 3:
+        PacMan_modelo_3(game_state)
+    elif Modelo == 4:
+        PacMan_modelo_4(game_state)
 
    
     
@@ -113,13 +117,37 @@ def PacMan_modelo_0(game_state):
             game_engine.set_pacman_direction(game_state, direction)
             return    
 
+
+def _choose_model_0_turn(valid_directions, heading):
+    """Use Model 0's relative turn priority after forward movement is ruled out."""
+    right_turn = {
+        'up': 'right',
+        'right': 'down',
+        'down': 'left',
+        'left': 'up',
+    }
+    left_turn = {
+        'up': 'left',
+        'left': 'down',
+        'down': 'right',
+        'right': 'up',
+    }
+    turn_order = (
+        right_turn[heading],
+        left_turn[heading],
+        game_engine.opposite_direction(heading),
+    )
+    for direction in turn_order:
+        if direction in valid_directions:
+            return direction
+    return None
+
 def PacMan_modelo_1(game_state):
     """Modelo 1: fugir do fantasma se estiver perto; senão, seguir em frente e virar nas paredes."""
     pacman = game_state['pacman']
     position = (pacman['x'], pacman['y'])
     valid = game_engine.get_valid_directions(position, game_state['grid'], game_state['grid_size'])
     atual = pacman['direction']
-    atras = game_engine.opposite_direction(atual)
 
     # Fantasma perigoso visto
     visto = None
@@ -138,14 +166,10 @@ def PacMan_modelo_1(game_state):
     # Regra 2: seguir em frente
     elif atual in valid and atual != visto:
         game_engine.set_pacman_direction(game_state, atual)
-    # Regra 3: virar para o lado se encontrar parede
     else:
-        escolha = valid[0]
-        for d in valid:
-            if d != atras:
-                escolha = d
-                break
-        game_engine.set_pacman_direction(game_state, escolha)
+        escolha = _choose_model_0_turn(valid, atual)
+        if escolha is not None:
+            game_engine.set_pacman_direction(game_state, escolha)
 
 def PacMan_modelo_2(game_state):
     """Modelo 2: fugir de um fantasma que esteja perto; ir para bolinhas que estejam perto; 
@@ -154,7 +178,6 @@ def PacMan_modelo_2(game_state):
     position = (pacman['x'], pacman['y'])
     valid = game_engine.get_valid_directions(position, game_state['grid'], game_state['grid_size'])
     atual = pacman['direction']
-    atras = game_engine.opposite_direction(atual)
 
     # Fantasma perto
     visto = None
@@ -189,13 +212,180 @@ def PacMan_modelo_2(game_state):
         game_engine.set_pacman_direction(game_state, atual)
         return
 
-    # Regra 4: virar para o lado 
-    escolha = valid[0]
-    for d in valid:
-        if d != atras:
-            escolha = d
+    # Apply Model 0's right, left, back turn priority after the earlier rules.
+    escolha = _choose_model_0_turn(valid, atual)
+    if escolha is not None:
+        game_engine.set_pacman_direction(game_state, escolha)
+
+
+def PacMan_modelo_3(game_state):
+    """Flee from visible ghosts, then choose branches by food density."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    valid = game_engine.get_valid_directions(
+        position, game_state['grid'], game_state['grid_size']
+    )
+    atual = pacman['direction']
+
+    # Keep Model 2's ghost perception and priority, with the new range.
+    visto = None
+    if pacman_perceptions.ghost_up(game_state, 100):
+        visto = 'up'
+    elif pacman_perceptions.ghost_down(game_state, 100):
+        visto = 'down'
+    elif pacman_perceptions.ghost_left(game_state, 100):
+        visto = 'left'
+    elif pacman_perceptions.ghost_right(game_state, 100):
+        visto = 'right'
+
+    if visto is not None:
+        escape = game_engine.opposite_direction(visto)
+        if escape in valid:
+            game_engine.set_pacman_direction(game_state, escape)
+            return
+
+    right_turn = {
+        'up': 'right',
+        'right': 'down',
+        'down': 'left',
+        'left': 'up',
+    }
+    left_turn = {
+        'up': 'left',
+        'left': 'down',
+        'down': 'right',
+        'right': 'up',
+    }
+    relative_directions = {
+        'front': atual,
+        'right': right_turn[atual],
+        'left': left_turn[atual],
+        'back': game_engine.opposite_direction(atual),
+    }
+
+    # In a straight corridor, keep moving. Re-evaluate at branches or walls.
+    has_side_exit = (
+        relative_directions['right'] in valid
+        or relative_directions['left'] in valid
+    )
+    if atual in valid and not has_side_exit:
+        game_engine.set_pacman_direction(game_state, atual)
+        return
+
+    # Compare every available exit, breaking ties front, right, left, back.
+    candidates = [
+        relative_directions[relative]
+        for relative in ('front', 'right', 'left', 'back')
+        if relative_directions[relative] in valid
+    ]
+    if not candidates:
+        return
+
+    best_direction = candidates[0]
+    best_cells, best_food = pacman_perceptions.visible_cells_and_food(
+        game_state, best_direction, 100
+    )
+    for direction in candidates[1:]:
+        cells, food = pacman_perceptions.visible_cells_and_food(
+            game_state, direction, 100
+        )
+        # Compare ratios exactly; equal ratios retain the earlier direction.
+        if food * best_cells > best_food * cells:
+            best_direction = direction
+            best_cells, best_food = cells, food
+
+    game_engine.set_pacman_direction(game_state, best_direction)
+
+
+def PacMan_modelo_4(game_state):
+    """Use Model 3's food ratios while avoiding only dangerous ghosts."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    valid = game_engine.get_valid_directions(
+        position, game_state['grid'], game_state['grid_size']
+    )
+    atual = pacman['direction']
+
+    # Find the first visible non-frightened ghost in the established order.
+    visto = None
+    for direction in ('up', 'down', 'left', 'right'):
+        if pacman_perceptions.dangerous_ghost_in_direction(
+            game_state, direction, 100
+        ):
+            visto = direction
             break
-    game_engine.set_pacman_direction(game_state, escolha)
+
+    right_turn = {
+        'up': 'right',
+        'right': 'down',
+        'down': 'left',
+        'left': 'up',
+    }
+    left_turn = {
+        'up': 'left',
+        'left': 'down',
+        'down': 'right',
+        'right': 'up',
+    }
+    relative_directions = {
+        'front': atual,
+        'right': right_turn[atual],
+        'left': left_turn[atual],
+        'back': game_engine.opposite_direction(atual),
+    }
+
+    # Keep moving away from the ghost until the escape direction is blocked.
+    if visto is not None:
+        escape = game_engine.opposite_direction(visto)
+        if escape in valid:
+            game_engine.set_pacman_direction(game_state, escape)
+            return
+
+        # At a wall, turn right or left relative to the intended escape route.
+        right_of_escape = right_turn[escape]
+        left_of_escape = left_turn[escape]
+        if right_of_escape in valid:
+            game_engine.set_pacman_direction(game_state, right_of_escape)
+            return
+        if left_of_escape in valid:
+            game_engine.set_pacman_direction(game_state, left_of_escape)
+            return
+
+        # Reverse toward the ghost only when it is the sole available exit.
+        if visto in valid:
+            game_engine.set_pacman_direction(game_state, visto)
+            return
+
+    # Without a turn choice, preserve Model 3's corridor and ratio behavior.
+    has_side_exit = (
+        relative_directions['right'] in valid
+        or relative_directions['left'] in valid
+    )
+    if atual in valid and not has_side_exit:
+        game_engine.set_pacman_direction(game_state, atual)
+        return
+
+    candidates = [
+        relative_directions[relative]
+        for relative in ('front', 'right', 'left', 'back')
+        if relative_directions[relative] in valid
+    ]
+    if not candidates:
+        return
+
+    best_direction = candidates[0]
+    best_cells, best_food = pacman_perceptions.visible_cells_and_food(
+        game_state, best_direction, 100
+    )
+    for direction in candidates[1:]:
+        cells, food = pacman_perceptions.visible_cells_and_food(
+            game_state, direction, 100
+        )
+        if food * best_cells > best_food * cells:
+            best_direction = direction
+            best_cells, best_food = cells, food
+
+    game_engine.set_pacman_direction(game_state, best_direction)
 
 
 def blinky_agent(ghost, game_state):
