@@ -290,3 +290,55 @@ As regras são avaliadas por ordem; executa-se a primeira cuja condição seja v
 
 - **Condições da avaliação:** 100 partidas, mapa `originalClassic.txt`, seeds 1–100, políticas de fantasmas do TP1. Perceção de fantasmas perigosos com alcance 3, incluindo a casa atual e até duas casas seguintes em linha reta, sem paredes pelo meio.
 - **Resultados:** pontuação média de 155,19; desvio padrão de 83,081; 1/100 vitórias; win rate de 1,0%.
+
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+# Modelo 10 — Sistema de produção
+
+## 0. Descrição do Modelo
+
+- Esta branch acrescenta o Modelo 10 como a única nova implementação; não inclui implementações autónomas dos Modelos 8 e 9. Mantém como base os modelos que já existiam em `teste`.
+- O modelo foge de fantasmas perigosos, escolhe direções com base na comida visível e evita subir enquanto outra saída válida mostrar comida.
+- Após 30 movimentos sem comer, só ativa a exploração se não houver comida visível em nenhuma direção.
+- Uma vez ativada, mantém o foco no quadrante superior direito até lá chegar. A fuga de fantasmas pode interromper temporariamente o percurso.
+
+
+## 1. Perceções
+
+- Posição e direção atuais do Pac-Man, saídas válidas e paredes adjacentes.
+- Fantasmas perigosos visíveis em linha reta até alcance 3; fantasmas assustados não contam como perigo.
+- Comida e casas livres visíveis em linha reta até alcance 100, sem atravessar paredes.
+- Posição atual e dimensões do tabuleiro, para calcular o quadrante superior direito; não consulta o mapa completo.
+- Contador interno de movimentos sem comer e estado ativo/inativo da exploração.
+
+
+## 2. Ações
+
+- Fugir para o lado oposto ao fantasma; se estiver bloqueado, contornar pela esquerda primeiro e inverter só se for a única saída.
+- Seguir em frente em corredores sem saídas laterais.
+- Nos cruzamentos, escolher a saída válida com maior ratio de comida visível por casas visíveis, usando a ordem frente, direita, esquerda, trás. Se outra saída válida que não aponta para cima mostrar comida, não considerar a saída para cima.
+- Na exploração, escolher uma saída local que aproxime do quadrante superior direito; evitar inverter imediatamente quando houver outra saída.
+
+
+## 3. Sistema de produção
+
+| Ordem | Condições | Ação |
+|---:|---|---|
+| 1–4 | Fantasma perigoso visível até alcance 3 | Fugir; se necessário, contornar pela esquerda, depois pela direita, e inverter apenas se for a única saída |
+| 5 | 30 movimentos sem comer e não existe comida visível | Ativar o foco no quadrante superior direito |
+| 6 | Exploração ativa e quadrante superior direito ainda não alcançado | Aproximar-se do destino pelas saídas locais |
+| 7 | Quadrante superior direito alcançado | Terminar exploração, reiniciar o contador e aplicar as regras normais |
+| 8 | 30 movimentos sem comer e ainda existe comida visível | Continuar com as regras normais |
+| 9 | Sem exploração ativa e corredor sem saídas laterais | Seguir em frente |
+| 10 | Decisão por ratio e existe saída não superior com comida visível | Escolher pelo ratio entre essas saídas |
+| 11 | Decisão por ratio sem comida visível nas saídas não superiores | Escolher pelo ratio entre todas as saídas válidas |
+
+
+## Registo do Modelo 10
+
+- **Memória:** contador saturado de movimentos sem bolinha; o destino é fixo, superior direito (cinco bits no total).
+- **Condições da avaliação:** por avaliar.
+- **Resultados:** por avaliar.

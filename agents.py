@@ -66,7 +66,7 @@ def right(game_state):
     game_engine.set_pacman_direction(game_state,'right')
     
 ##---TP1---    
-Modelo = 7
+Modelo = 10
 def pacman_reactive_agent(game_state):
     if Modelo == 0:
         PacMan_modelo_0(game_state)
@@ -84,6 +84,8 @@ def pacman_reactive_agent(game_state):
         PacMan_modelo_6(game_state)
     elif Modelo == 7:
         PacMan_modelo_7(game_state)
+    elif Modelo == 10:
+        PacMan_modelo_10(game_state)
 
    
     
@@ -564,13 +566,59 @@ def PacMan_modelo_5(game_state):
     _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing=True)
 
 
-def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
+def PacMan_modelo_10(game_state):
+    """Use Model 9, with deterministic corner exploration after inactivity."""
+    stagnation_limit = 30
+    _pacman_modelo_4_variant(
+        game_state,
+        prefer_left_when_fleeing=True,
+        defer_up_until_nonup_food_cleared=True,
+        stagnation_corner_escape=True,
+        stagnation_limit=stagnation_limit,
+    )
+
+
+def _pacman_modelo_4_variant(
+    game_state,
+    prefer_left_when_fleeing,
+    defer_up_until_nonup_food_cleared=False,
+    stagnation_corner_escape=False,
+    stagnation_limit=None,
+):
     pacman = game_state['pacman']
     position = (pacman['x'], pacman['y'])
     valid = game_engine.get_valid_directions(
         position, game_state['grid'], game_state['grid_size']
     )
     atual = pacman['direction']
+
+    memory = None
+    if stagnation_corner_escape:
+        memory = pacman.setdefault(
+            '_model10_memory',
+            {
+                'moves_without_food': 0,
+            },
+        )
+
+    def set_direction(direction):
+        game_engine.set_pacman_direction(game_state, direction)
+        if memory is not None:
+            if memory['moves_without_food'] > stagnation_limit:
+                return
+            next_position = game_engine.compute_new_pos(position, direction)
+            next_x, next_y = next_position
+            next_cell = game_state['grid'][next_y][next_x]
+            if next_cell in (
+                game_engine.DOT,
+                game_engine.POWER_PELLET,
+            ):
+                memory['moves_without_food'] = 0
+            else:
+                memory['moves_without_food'] = min(
+                    stagnation_limit,
+                    memory['moves_without_food'] + 1,
+                )
 
     # Find the first visible non-frightened ghost in the established order.
     visto = None
@@ -604,7 +652,7 @@ def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
     if visto is not None:
         escape = game_engine.opposite_direction(visto)
         if escape in valid:
-            game_engine.set_pacman_direction(game_state, escape)
+            set_direction(escape)
             return
 
         # At a wall, try the configured side relative to the escape route first.
@@ -617,12 +665,57 @@ def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
         )
         for direction in side_order:
             if direction in valid:
-                game_engine.set_pacman_direction(game_state, direction)
+                set_direction(direction)
                 return
 
         # Reverse toward the ghost only when it is the sole available exit.
         if visto in valid:
-            game_engine.set_pacman_direction(game_state, visto)
+            set_direction(visto)
+            return
+
+    # Once the limit is reached, wait until no food is visible, then keep
+    # steering toward the upper-right quadrant. Ghost escape remains first.
+    if memory is not None and memory['moves_without_food'] == stagnation_limit:
+        food_visible = any(
+            pacman_perceptions.visible_cells_and_food(
+                game_state, direction, 100
+            )[1] > 0
+            for direction in ('up', 'down', 'left', 'right')
+        )
+        if not food_visible:
+            memory['moves_without_food'] = stagnation_limit + 1
+
+    if (
+        memory is not None
+        and memory['moves_without_food'] == stagnation_limit + 1
+    ):
+        width, height = game_state['grid_size']
+        middle_x, middle_y = width // 2, height // 2
+
+        def distance_to_upper_right(x, y):
+            dx = max(0, middle_x - x)
+            dy = max(0, y - (middle_y - 1))
+            return dx + dy
+
+        if distance_to_upper_right(position[0], position[1]) == 0:
+            memory['moves_without_food'] = 0
+        else:
+            preferred = ('right', 'up', 'down', 'left')
+            non_reverse = [
+                direction for direction in valid
+                if direction != game_engine.opposite_direction(atual)
+            ]
+            corner_candidates = non_reverse if non_reverse else valid
+            best_direction = min(
+                corner_candidates,
+                key=lambda direction: (
+                    distance_to_upper_right(
+                        *game_engine.compute_new_pos(position, direction)
+                    ),
+                    preferred.index(direction),
+                ),
+            )
+            set_direction(best_direction)
             return
 
     # Without a turn choice, preserve Model 3's corridor and ratio behavior.
@@ -631,7 +724,7 @@ def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
         or relative_directions['left'] in valid
     )
     if atual in valid and not has_side_exit:
-        game_engine.set_pacman_direction(game_state, atual)
+        set_direction(atual)
         return
 
     candidates = [
@@ -639,6 +732,19 @@ def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
         for relative in ('front', 'right', 'left', 'back')
         if relative_directions[relative] in valid
     ]
+    if defer_up_until_nonup_food_cleared:
+        non_up_candidates_with_food = []
+        for direction in candidates:
+            if direction == 'up':
+                continue
+            _, food = pacman_perceptions.visible_cells_and_food(
+                game_state, direction, 100
+            )
+            if food > 0:
+                non_up_candidates_with_food.append(direction)
+        if non_up_candidates_with_food:
+            candidates = non_up_candidates_with_food
+
     if not candidates:
         return
 
@@ -654,7 +760,7 @@ def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
             best_direction = direction
             best_cells, best_food = cells, food
 
-    game_engine.set_pacman_direction(game_state, best_direction)
+    set_direction(best_direction)
 
 
 def blinky_agent(ghost, game_state):
