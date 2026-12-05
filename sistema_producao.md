@@ -196,7 +196,7 @@ As regras são avaliadas por ordem; executa-se a primeira cuja condição seja v
 ## Registo do Modelo 3
 
 - **Condições da avaliação:** 100 partidas, mapa `originalClassic.txt`, seeds 1–100, políticas de fantasmas do TP1.
-- **Resultados:** por avaliar.
+- **Resultados:** pontuação média de 201,95; desvio padrão de 79,922; 36/100 vitórias; win rate de 36,0%.
 
 
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -210,7 +210,7 @@ As regras são avaliadas por ordem; executa-se a primeira cuja condição seja v
 
 ## 1. Perceções
 
-- `fantasma_perigoso(d)`: existe um fantasma vivo e não assustado na direção `d`, em linha reta e sem paredes pelo meio. O alcance é 100 posições, incluindo a casa atual.
+- `fantasma_perigoso(d)`: existe um fantasma vivo e não assustado na direção `d`, em linha reta e sem paredes pelo meio. O alcance é 3 posições, incluindo a casa atual e até duas casas seguintes.
 - Fantasmas assustados não são considerados por `fantasma_perigoso(d)` e, por isso, não ativam a fuga.
 - `visto`: direção do primeiro fantasma perigoso detetado, pela ordem cima, baixo, esquerda, direita; vale `Nenhum` se não for detetado nenhum.
 - `livre(d)`: indica se a casa adjacente na direção `d` é transitável.
@@ -248,5 +248,45 @@ As regras são avaliadas por ordem; executa-se a primeira cuja condição seja v
 
 ## Registo do Modelo 4
 
-- **Condições da avaliação:** 100 partidas, mapa `originalClassic.txt`, seeds 1–100, políticas de fantasmas do TP1.
-- **Resultados:** por avaliar.
+- **Condições da avaliação:** 100 partidas, mapa `originalClassic.txt`, seeds 1–100, políticas de fantasmas do TP1. Perceção de fantasmas perigosos com alcance 3, incluindo a casa atual e até duas casas seguintes em linha reta, sem paredes pelo meio.
+- **Resultados:** pontuação média de 96,86; desvio padrão de 31,053; 0/100 vitórias; win rate de 0,0%.
+
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+# Modelo 5 — Sistema de produção
+
+## 0. Descrição do Modelo
+
+- Este modelo copia o Modelo 4. A única alteração ocorre durante a fuga de um fantasma não assustado: se a direção oposta ao fantasma estiver bloqueada, tenta contornar pela esquerda antes de tentar pela direita. Nos restantes casos, mantém as regras do Modelo 4.
+
+
+## 1. Perceções
+
+- Usa as mesmas perceções do Modelo 4: `fantasma_perigoso(d)` deteta fantasmas vivos não assustados em linha reta, até 3 posições incluindo a casa atual, e termina numa parede.
+- `visto`, `livre(d)`, `atual`, `atras`, `bolinha(d)`, `casas_visiveis(d)`, `comida_visivel(d)` e `ratio(d)` têm as mesmas definições do Modelo 4.
+
+
+## 2. Ações
+
+- Usa as mesmas ações do Modelo 4. Durante a fuga, `contornar_esquerda` é tentada antes de `contornar_direita` quando a direção oposta ao fantasma está bloqueada.
+
+
+## 3. Sistema de produção
+
+As regras são avaliadas por ordem; executa-se a primeira cuja condição seja verdadeira. `direita(d)` e `esquerda(d)` indicam as direções imediatamente à direita e à esquerda de `d`, respetivamente.
+
+| Ordem | Condições | Ação |
+|---:|---|---|
+| 1 | `visto ≠ Nenhum ∧ livre(oposta(visto))` | `fugir` |
+| 2 | `visto ≠ Nenhum ∧ ¬livre(oposta(visto)) ∧ livre(esquerda(oposta(visto)))` | `contornar_esquerda` |
+| 3 | `visto ≠ Nenhum ∧ ¬livre(oposta(visto)) ∧ ¬livre(esquerda(oposta(visto))) ∧ livre(direita(oposta(visto)))` | `contornar_direita` |
+| 4 | `visto ≠ Nenhum ∧ ¬livre(oposta(visto)) ∧ ¬livre(esquerda(oposta(visto))) ∧ ¬livre(direita(oposta(visto))) ∧ livre(visto)` | `mover_unica_saida` |
+| 5 | `visto = Nenhum ∧ ponto_de_decisao` | `escolher_maior_ratio` |
+| 6 | `visto = Nenhum ∧ ¬ponto_de_decisao ∧ livre(atual)` | `seguir_em_frente` |
+
+
+## Registo do Modelo 5
+
+- **Condições da avaliação:** 100 partidas, mapa `originalClassic.txt`, seeds 1–100, políticas de fantasmas do TP1. Perceção de fantasmas perigosos com alcance 3, incluindo a casa atual e até duas casas seguintes em linha reta, sem paredes pelo meio.
+- **Resultados:** pontuação média de 155,19; desvio padrão de 83,081; 1/100 vitórias; win rate de 1,0%.

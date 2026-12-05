@@ -156,7 +156,7 @@ def visible_cells_and_food(game_state, direction, range=100):
     return cells, food
 
 
-def dangerous_ghost_in_direction(game_state, direction, range=100):
+def dangerous_ghost_in_direction(game_state, direction, range=3):
     """Return whether a living, non-frightened ghost is visible in a direction."""
     pacman = game_state['pacman']
     dx, dy = {

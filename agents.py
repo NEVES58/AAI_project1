@@ -3,6 +3,8 @@ import pygame
 import pacman_perceptions
 import random
 import numpy as np
+import heapq
+from collections import deque
 
 def keyboard_controller(game_state):
     direction = None
@@ -64,7 +66,7 @@ def right(game_state):
     game_engine.set_pacman_direction(game_state,'right')
     
 ##---TP1---    
-Modelo = 4
+Modelo = 7
 def pacman_reactive_agent(game_state):
     if Modelo == 0:
         PacMan_modelo_0(game_state)
@@ -76,6 +78,12 @@ def pacman_reactive_agent(game_state):
         PacMan_modelo_3(game_state)
     elif Modelo == 4:
         PacMan_modelo_4(game_state)
+    elif Modelo == 5:
+        PacMan_modelo_5(game_state)
+    elif Modelo == 6:
+        PacMan_modelo_6(game_state)
+    elif Modelo == 7:
+        PacMan_modelo_7(game_state)
 
    
     
@@ -297,8 +305,266 @@ def PacMan_modelo_3(game_state):
     game_engine.set_pacman_direction(game_state, best_direction)
 
 
+def PacMan_modelo_6(game_state):
+    """Use Model 3's food ratios, fleeing normal ghosts and pursuing scared ones."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    valid = game_engine.get_valid_directions(
+        position, game_state['grid'], game_state['grid_size']
+    )
+    atual = pacman['direction']
+
+    # Keep Model 3's directional priority, but separate dangerous and scared ghosts.
+    normal_ghost = None
+    for direction in ('up', 'down', 'left', 'right'):
+        if pacman_perceptions.dangerous_ghost_in_direction(
+            game_state, direction, 100
+        ):
+            normal_ghost = direction
+            break
+
+    if normal_ghost is not None:
+        escape = game_engine.opposite_direction(normal_ghost)
+        if escape in valid:
+            game_engine.set_pacman_direction(game_state, escape)
+            return
+    else:
+        scared_ghost = None
+        for direction in ('up', 'down', 'left', 'right'):
+            if pacman_perceptions.frightened_ghost_in_direction(
+                game_state, direction, 100
+            ):
+                scared_ghost = direction
+                break
+
+        if scared_ghost in valid:
+            game_engine.set_pacman_direction(game_state, scared_ghost)
+            return
+
+    # Keep Model 3's corridor and food-density behavior as the fallback.
+    right_turn = {
+        'up': 'right',
+        'right': 'down',
+        'down': 'left',
+        'left': 'up',
+    }
+    left_turn = {
+        'up': 'left',
+        'left': 'down',
+        'down': 'right',
+        'right': 'up',
+    }
+    relative_directions = {
+        'front': atual,
+        'right': right_turn[atual],
+        'left': left_turn[atual],
+        'back': game_engine.opposite_direction(atual),
+    }
+    has_side_exit = (
+        relative_directions['right'] in valid
+        or relative_directions['left'] in valid
+    )
+    if atual in valid and not has_side_exit:
+        game_engine.set_pacman_direction(game_state, atual)
+        return
+
+    candidates = [
+        relative_directions[relative]
+        for relative in ('front', 'right', 'left', 'back')
+        if relative_directions[relative] in valid
+    ]
+    if not candidates:
+        return
+
+    best_direction = candidates[0]
+    best_cells, best_food = pacman_perceptions.visible_cells_and_food(
+        game_state, best_direction, 100
+    )
+    for direction in candidates[1:]:
+        cells, food = pacman_perceptions.visible_cells_and_food(
+            game_state, direction, 100
+        )
+        if food * best_cells > best_food * cells:
+            best_direction = direction
+            best_cells, best_food = cells, food
+
+    game_engine.set_pacman_direction(game_state, best_direction)
+
+
+def _model7_distance_map(sources, grid, grid_size):
+    """Return maze distances from one or more positions to every reachable cell."""
+    distances = {}
+    queue = deque()
+    for source in sources:
+        if source not in distances:
+            distances[source] = 0
+            queue.append(source)
+
+    while queue:
+        position = queue.popleft()
+        x, y = position
+        for direction in game_engine.get_valid_directions(
+            position, grid, grid_size
+        ):
+            neighbor = game_engine.compute_new_pos(position, direction)
+            if neighbor not in distances:
+                distances[neighbor] = distances[position] + 1
+                queue.append(neighbor)
+    return distances
+
+
+def _model7_neighbors(position, grid, grid_size):
+    for direction in game_engine.get_valid_directions(
+        position, grid, grid_size
+    ):
+        yield game_engine.compute_new_pos(position, direction)
+
+
+def _model7_cell_cost(position, grid, grid_size, ghost_distances):
+    """Charge more for cells close to a normal ghost or at a risky dead end."""
+    ghost_distance = ghost_distances.get(position, float('inf'))
+    if ghost_distance == 0:
+        risk = 80
+    elif ghost_distance == 1:
+        risk = 24
+    elif ghost_distance == 2:
+        risk = 9
+    elif ghost_distance == 3:
+        risk = 3
+    else:
+        risk = 0
+
+    if len(list(_model7_neighbors(position, grid, grid_size))) <= 1 and ghost_distance <= 5:
+        risk += 6
+    return 1 + risk
+
+
+def _model7_path_costs(start, grid, grid_size, ghost_distances):
+    """Dijkstra costs from a candidate first step, weighted by ghost danger."""
+    costs = {start: _model7_cell_cost(start, grid, grid_size, ghost_distances)}
+    queue = [(costs[start], start)]
+
+    while queue:
+        cost, position = heapq.heappop(queue)
+        if cost != costs[position]:
+            continue
+        for neighbor in _model7_neighbors(position, grid, grid_size):
+            new_cost = cost + _model7_cell_cost(
+                neighbor, grid, grid_size, ghost_distances
+            )
+            if new_cost < costs.get(neighbor, float('inf')):
+                costs[neighbor] = new_cost
+                heapq.heappush(queue, (new_cost, neighbor))
+    return costs
+
+
+def PacMan_modelo_7(game_state):
+    """Plan toward useful targets while accounting for maze distance and ghost risk."""
+    pacman = game_state['pacman']
+    position = (pacman['x'], pacman['y'])
+    grid = game_state['grid']
+    grid_size = game_state['grid_size']
+    valid = game_engine.get_valid_directions(position, grid, grid_size)
+    heading = pacman['direction']
+
+    normal_ghosts = [
+        (ghost['x'], ghost['y']) for ghost in game_state['ghosts']
+        if ghost['alive'] and not ghost['scared']
+    ]
+    frightened_ghosts = [
+        (ghost['x'], ghost['y']) for ghost in game_state['ghosts']
+        if ghost['alive'] and ghost['scared']
+    ]
+    ghost_distances = _model7_distance_map(normal_ghosts, grid, grid_size)
+    scared_distances = _model7_distance_map([position], grid, grid_size)
+    nearest_normal = ghost_distances.get(position, float('inf'))
+
+    # Give a useful bonus to power pellets when a normal ghost is approaching.
+    targets = []
+    for y, row in enumerate(grid):
+        for x, cell in enumerate(row):
+            target = (x, y)
+            if cell == game_engine.DOT:
+                targets.append((target, 0))
+            elif cell == game_engine.POWER_PELLET:
+                power_bonus = 15 if nearest_normal <= 8 else 0
+                targets.append((target, power_bonus))
+
+    # Chase frightened ghosts only when they are close and no normal ghost is near.
+    if nearest_normal > 8:
+        for ghost_position in frightened_ghosts:
+            distance = scared_distances.get(ghost_position, float('inf'))
+            if distance == 0 or distance > 3:
+                continue
+            targets.append((ghost_position, 10))
+
+    if not valid:
+        return
+
+    turn_right = {
+        'up': 'right', 'right': 'down', 'down': 'left', 'left': 'up',
+    }
+    turn_left = {
+        'up': 'left', 'left': 'down', 'down': 'right', 'right': 'up',
+    }
+    relative_order = (
+        ('front', heading),
+        ('right', turn_right[heading]),
+        ('left', turn_left[heading]),
+        ('back', game_engine.opposite_direction(heading)),
+    )
+    ordered_candidates = [
+        (name, direction)
+        for name, direction in relative_order
+        if direction in valid
+    ]
+
+    best_direction = ordered_candidates[0][1]
+    best_score = float('inf')
+    for _, direction in ordered_candidates:
+        first_step = game_engine.compute_new_pos(position, direction)
+        path_costs = _model7_path_costs(
+            first_step, grid, grid_size, ghost_distances
+        )
+        candidate_score = min(
+            (path_costs[target] - bonus
+             for target, bonus in targets if target in path_costs),
+            default=float('inf'),
+        )
+        if candidate_score < best_score:
+            best_score = candidate_score
+            best_direction = direction
+
+    # If there are no remaining pellets or reachable targets, prefer the safest exit.
+    if best_score == float('inf'):
+        safest = min(
+            ordered_candidates,
+            key=lambda item: (
+                ghost_distances.get(
+                    game_engine.compute_new_pos(position, item[1]), float('inf')
+                ),
+                -len(list(_model7_neighbors(
+                    game_engine.compute_new_pos(position, item[1]), grid, grid_size
+                ))),
+                ordered_candidates.index(item),
+            ),
+        )
+        best_direction = safest[1]
+
+    game_engine.set_pacman_direction(game_state, best_direction)
+
+
 def PacMan_modelo_4(game_state):
-    """Use Model 3's food ratios while avoiding only dangerous ghosts."""
+    """Use Model 3's ratios and Model 4's right-first ghost avoidance."""
+    _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing=False)
+
+
+def PacMan_modelo_5(game_state):
+    """Copy Model 4, preferring left over right while fleeing ghosts."""
+    _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing=True)
+
+
+def _pacman_modelo_4_variant(game_state, prefer_left_when_fleeing):
     pacman = game_state['pacman']
     position = (pacman['x'], pacman['y'])
     valid = game_engine.get_valid_directions(
@@ -310,7 +576,7 @@ def PacMan_modelo_4(game_state):
     visto = None
     for direction in ('up', 'down', 'left', 'right'):
         if pacman_perceptions.dangerous_ghost_in_direction(
-            game_state, direction, 100
+            game_state, direction, 3
         ):
             visto = direction
             break
@@ -341,15 +607,18 @@ def PacMan_modelo_4(game_state):
             game_engine.set_pacman_direction(game_state, escape)
             return
 
-        # At a wall, turn right or left relative to the intended escape route.
+        # At a wall, try the configured side relative to the escape route first.
         right_of_escape = right_turn[escape]
         left_of_escape = left_turn[escape]
-        if right_of_escape in valid:
-            game_engine.set_pacman_direction(game_state, right_of_escape)
-            return
-        if left_of_escape in valid:
-            game_engine.set_pacman_direction(game_state, left_of_escape)
-            return
+        side_order = (
+            (left_of_escape, right_of_escape)
+            if prefer_left_when_fleeing
+            else (right_of_escape, left_of_escape)
+        )
+        for direction in side_order:
+            if direction in valid:
+                game_engine.set_pacman_direction(game_state, direction)
+                return
 
         # Reverse toward the ghost only when it is the sole available exit.
         if visto in valid:
